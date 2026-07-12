@@ -1,0 +1,6 @@
+discord.py
+groq
+easy-pil
+python-dotenv
+requests
+Pillow
