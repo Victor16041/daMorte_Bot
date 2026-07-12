@@ -677,10 +677,25 @@ async def chamar(ctx: discord.Interaction, personagem: str, pergunta: str):
 @app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
 async def musicas(ctx: discord.Interaction):
     await ctx.response.send_message("Qual playlist tu quer ouvir?", view=Musicas())
+   
 
-
-
+if __name__ == "__main__":
+    import time
     
-                
-
-bot.run(token, log_handler=handler, log_level=logging.DEBUG)
+    max_retries = 3
+    retry_count = 0
+    
+    while retry_count < max_retries:
+        try:
+            print(f"Tentativa {retry_count + 1} de conexão...")
+            bot.run(token, log_handler=handler, log_level=logging.DEBUG)
+            break
+        except Exception as e:
+            retry_count += 1
+            if retry_count >= max_retries:
+                print(f"Falhou após {max_retries} tentativas")
+                raise
+            wait_time = (2 ** retry_count) * 5
+            print(f"Erro: {e}")
+            print(f"Reconectando em {wait_time}s (tentativa {retry_count}/{max_retries})...")
+            time.sleep(wait_time)
