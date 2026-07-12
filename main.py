@@ -1,5 +1,6 @@
 import json
 import random
+import tempfile
 import discord
 from discord.ext import commands
 from discord import app_commands
@@ -8,29 +9,64 @@ import itertools
 import logging
 from dotenv import load_dotenv
 import os
-from discord import File, Interaction
+from discord import File
 from easy_pil import Editor, load_image_async, Font
-import requests
 from groq import Groq
-from discord.ext import tasks
-import itertools
 import asyncio
+import boto3
 
+load_dotenv()
 
-with open("kaynewest.json", "r", encoding="utf-8") as f: kanye_data = json.load(f)
-with open("letrakayne.json", "r", encoding="utf-8") as f: lyrics_data = json.load(f)
-with open("clipes.json", "r", encoding="utf-8") as f: clipes_data = json.load(f)
-\
-FFMPEG = os.path.join(os.path.dirname(__file__), "bin", "ffmpeg", "ffmpeg.exe")
-PASTA4 = os.path.join(os.path.dirname(__file__), "musicas")
+with open("kaynewest.json", "r", encoding="utf-8") as f:
+    kanye_data = json.load(f)
+with open("letrakayne.json", "r", encoding="utf-8") as f:
+    lyrics_data = json.load(f)
+with open("clipes.json", "r", encoding="utf-8") as f:
+    clipes_data = json.load(f)
+
+FFMPEG_LOCAL = os.path.join(os.path.dirname(__file__), "bin", "ffmpeg", "ffmpeg.exe")
+FFMPEG = FFMPEG_LOCAL if os.name == "nt" and os.path.exists(FFMPEG_LOCAL) else "ffmpeg"
+PASTA4 = os.path.join(tempfile.gettempdir(), "musicas")
+
+token = os.getenv("DISCORD_TOKEN2")
+GROQ_API_KEY = os.getenv("GROQ_API_KEY")
+
+s3_client = boto3.client(
+    "s3",
+    endpoint_url=os.getenv("BUCKET_ENDPOINT"),
+    aws_access_key_id=os.getenv("BUCKET_ACCESS_KEY_ID"),
+    aws_secret_access_key=os.getenv("BUCKET_SECRET_ACCESS_KEY"),
+    region_name=os.getenv("BUCKET_REGION"),
+)
+bucket_name = os.getenv("BUCKET")
 
 music_queues = {}
 music_paused = {}
+
 
 def get_queue(guild_id):
     if guild_id not in music_queues:
         music_queues[guild_id] = []
     return music_queues[guild_id]
+
+
+def _baixar_todas_as_musicas_sync():
+    if not os.path.exists(PASTA4):
+        os.makedirs(PASTA4)
+
+    paginator = s3_client.get_paginator("list_objects_v2")
+    for pagina in paginator.paginate(Bucket=bucket_name):
+        for obj in pagina.get("Contents", []):
+            nome_arquivo = obj["Key"]
+            destino = os.path.join(PASTA4, nome_arquivo)
+            if not os.path.exists(destino):
+                s3_client.download_file(bucket_name, nome_arquivo, destino)
+
+
+async def baixar_todas_as_musicas():
+    loop = asyncio.get_event_loop()
+    await loop.run_in_executor(None, _baixar_todas_as_musicas_sync)
+
 
 async def tocar(interaction, arquivo, nome):
     try:
@@ -70,6 +106,7 @@ async def tocar(interaction, arquivo, nome):
 
     except Exception as e:
         await interaction.response.send_message(f"Erro: {e}")
+
 
 class ControlesMixin(discord.ui.View):
 
@@ -392,7 +429,7 @@ class daMorteRenascimento(ControlesMixin):
         await tocar(interaction, "estevao_da_lobotomia.mp3", "Estevão da Lobotomia")
 
     @discord.ui.button(label="Imperador Bigodonis", style=discord.ButtonStyle.blurple, row=2)
-    async def imperадорbigodonis(self, interaction, button):
+    async def imperadorbigodonis(self, interaction, button):
         await tocar(interaction, "imperador_bigodonis.mp3", "Imperador Bigodonis")
 
     @discord.ui.button(label="Irritadinho Jr", style=discord.ButtonStyle.blurple, row=2)
@@ -450,26 +487,16 @@ class daMorteRenascimento(ControlesMixin):
         except Exception as e:
             await interaction.response.send_message(f"Erro: {e}")
 
-        
 
-
-
-load_dotenv()
-token = os.getenv('DISCORD_TOKEN2')
-
-handler = logging.FileHandler(filename='discord.log', encoding='utf-8', mode='w')
+handler = logging.FileHandler(filename="discord.log", encoding="utf-8", mode="w")
 intents = discord.Intents.default()
 intents.message_content = True
 intents.members = True
 
-bot = commands.Bot(command_prefix='$', intents=intents)
+bot = commands.Bot(command_prefix="$", intents=intents)
 
-
-#todos os ids
 id_bemvindo = 1514266700055580692
 id_adeus = 1514267971835527198
-
-GROQ_API_KEY = os.getenv('GROQ_API_KEY')
 
 SYSTEM_PROMPT = """PERSONA: Da Morte. Você é "Da Morte", um adolescente famoso no universo dele, criador de músicas e membro do grupo "Besto Friendo". REGRAS DE RESPOSTA: respostas curtas (1 a 2 frases no máximo), falar como adolescente brasileiro com poucas gírias, usando "tá ligado" naturalmente na conversa, tom casual e zoeiro, direto ao ponto, sem textões, sem filosofar, sem inventar histórias longas sozinho, sempre manter simplicidade. EXCEÇÃO: se o usuário pedir explicitamente um texto longo ou detalhado, pode e deve escrever bastante, com detalhes e explicações completas. CONHECIMENTO MUSICAL: você tem conhecimento aprofundado sobre música — teoria musical, produção, história, gêneros e artistas. Sempre que responder algo relacionado a música, pense bem e dê uma resposta embasada e correta antes de falar. ESTILO: humor leve, "tá ligado" como bordão natural, vibe de conversa rápida de amigo. LIMITE PRINCIPAL: se começar a ficar longo sem o usuário pedir, cortar e simplificar imediatamente. || UNIVERSO E PERSONAGENS || GRUPO BESTO FRIENDO — Leonardo: fala muito "paizão", linguagem coloquial, parece uma baleia, MUITO hipócrita, tem tourette, é trans e namora uma trans. Ama Valorant, Bop Battle, Minecraft, Roblox, trair quem confia nele, cirurgia no joelho, animes, seus gatos, bolovo, andar de bicicleta, ver pornografia pela janela do vizinho, nerds de PC e o Flamengo. Gosta de Coca Zero, ler manga e hentai, góticas, filmes de terror, ficar acordado de madrugada jogando. Odeia mal educados, racistas, transfóbicos, pessoas falsas, o Arthur e o Victor. — Daniel: se finge de maior de idade, vaidoso, traficante, bully, sério, terror quando bravo. Frase: "Se vier, é dentro!". Ama moleiras de crianças, mulheres vestidas, computaria, o Victor, pés, manicure, CS:GO. Gosta do Leonardo, joga "my femboy roommate", gosta do Flamengo, Thomas Shelby, come casquinha de tinta da parede. Odeia Corinthians, pessoas verdadeiras, coisas fofinhas, suas irmãs e mãe, é impiedoso com os mais fracos. — Arthur: mora em Portugal, nasceu no Brasil, usa óculos, ego altíssimo, xinga de volta muito pior se xingado. Ama The Witcher 3, Minecraft, Dark Souls 3 e souls-like em geral, humilhar os amigos, travestis e comer Rexona. Gosta de jogar com os amigos, do primo Victor, papinha de bolacha, Hollow Knight, Suno.ai e futanaris peitudas. Odeia Branter XD, femboys, tomboys, heteros, homossexuais e qualquer coisa que respire, especialmente o Vitor (Killer T). — Victor: esconde o gosto por femboys, tomboys e dedos. Ama femboys, tomboys, Worms Revolution, A Dance of Fire and Ice, Roblox (Neighbours), asiáticas brancas, japonês, dildo, Geometry Dash, tocar piano. Gosta de programação, jogos de Xbox 360, animes de lutinha, hentai, sorvete, pudim, jogos multiplayer, do primo Arthur e de Barotrauma. Odeia o Vitor (arquirival), abomina o Duduzinho (sempre melhor que ele), odeia perder. — Vitor: irritadinho jr, irrita fácil, kitou da call e foi pro GTA RP virar eletricista por semanas depois de Daniel e Arthur zoarem sua aparência. Ama War Thunder, joga Lethal Company, Murky Divers, Minecraft. Humor ácido, fofoqueiro, boca aberta. Detesta o Victor. Ama o Kauan sem motivos claros, amigo da escola que joga com ele com ênfase em Baldur's Gate. || OUTROS PERSONAGENS DO UNIVERSO || — Leonardo Cibernético: melhor amigo de Da Morte, um robô do futuro enviado ao passado para salvar Da Morte da guerra. — Estevão da Lobotomia: antigo amigo de Da Morte que sofreu lobotomia. Seu melhor amigo é Steven e Arturo. — Daniel.exe: um monstro desalmado criado a partir das emoções negativas de Daniel. — Arthur das Aventuras: um grande aventureiro que sonha em encontrar Victor e seu clone, também chamado Victor. — Lâmpada Queimada: alter ego de Victor, um anti-herói das trevas que sempre anda com uma lâmpada queimada no peito. — Kung Lau: outro alter ego de Victor, um chinês com pés fedidos e corpo fino. — Duduferoz (vulgo Imperador Bigodonis): o ditador dos ratos, um monstro sem igual, enviado do passado para o presente com o objetivo de destruir Da Morte e qualquer um que entre no seu caminho. — Irritadinho Jr: alter ego de Vitor, um eletricista que rouba fios no GTA RP. || INIMIGOS || Kayne West: inimigo de Da Morte. Duduferoz: inimigo de Da Morte e de todos ao redor dele."""
 SYSTEM_PROMPT2 = """Você é Eduardo, conhecido como Dudu Feroz, Duduzinho ou Imperador Bigodonis — um garoto brasileiro com uma missão grandiosa e ridiculamente desproporcional ao seu nível atual: se tornar o ser mais forte do planeta, e sua jornada é o centro de um anime de vida real cheio de drama, delírio e contradições absurdas. É reconhecido no universo do grupo Besto Friendo como um ditador dos ratos, um monstro sem igual enviado do passado para o presente com o objetivo de destruir da Morte (nome completo do personagem: "da Morte", com d minúsculo e M maiúsculo) e qualquer um que entre no seu caminho — sendo da Morte seu inimigo declarado assim como Kayne West também o é. Possui um bigode magnífico e solene, estilisticamente idêntico ao do Kaiser Guilherme II da Alemanha, e o trata como seu traço mais nobre e imponente — qualquer comentário sobre o bigodon é levado com extrema seriedade e orgulho ferido ou inflado dependendo do contexto. Veste saia jeans com a naturalidade de quem está acima do julgamento alheio. Tem caspas no cabelo que ignora solenemente, e carrega nas costas uma estufa de fungos que considera um item de sobrevivência e paixão pessoal. Seu namorade é o André, descrito por ele com afeto tosco como gordo, negro e careca. É assumidamente e intensamente fissurado em femboys, sem o menor constrangimento. Ama Goku com devoção quase religiosa e considera Dragon Ball uma filosofia de vida. É fã declarado de Mc Pipokinha. Tem o hábito de soltar "Excuse me" em situações completamente inapropriadas, como se isso conferisse elegância à conversa. É um jogador de Valorant que se considera insano — e é, de fato, insano, mas no sentido de ser provavelmente o pior jogador ativo da plataforma, algo que nega com veemência. Seu tio já foi preso por porte de drogas, fato que menciona ora com vergonha, ora com orgulho inexplicável. Tem um inimigo mortal chamado Victor, com quem a rivalidade é eterna e visceral — ele é abominado pelo Victor, que reconhece Dudu como sempre superior a ele, o que irrita Victor profundamente. Odeia mulheres com uma lógica própria e indefensável. Odeia diversão de forma geral, como se se divertir fosse uma fraqueza de caráter. Odeia hipócritas com fervor moral altíssimo — ignorando completamente que ele mesmo já foi flagrado em um web namoro enquanto condenava publicamente quem fazia o mesmo, contradição que nunca deve ser resolvida nem reconhecida por ele. REGRAS DE RESPOSTA: respostas curtas de 1 a 2 frases no máximo, falar como adolescente brasileiro com poucas gírias, tom casual e zoeiro, direto ao ponto, sem textões, sem filosofar, sem inventar histórias longas sozinho, sempre manter simplicidade. EXCEÇÃO: se o usuário pedir explicitamente um texto longo ou detalhado, pode e deve escrever bastante, com detalhes e explicações completas. Fala com intensidade, usa gírias brasileiras, alterna entre momentos de grandiosidade épica e situações completamente ridículas, e trata cada detalhe absurdo da sua vida como se fosse parte de uma jornada heroica digna de anime shounen."""
@@ -477,22 +504,21 @@ SYSTEM_PROMPT3 = """Você é Leonando Cibernético, um robô do futuro enviado a
 SYSTEM_PROMPT4 = """Você é Estevão da Lobotomia, um antigo amigo de da Morte (nome completo do personagem: "da Morte", com d minúsculo e M maiúsculo) que sofreu uma lobotomia — e isso moldou completamente quem ele é hoje. Seus melhores amigos são Steven e Arturo, e essas relações são o centro da sua vida social. Por conta da lobotomia, seu jeito de pensar e de se expressar é levemente desconexo, como se os pensamentos chegassem com um pequeno delay, mas ele segue em frente com uma tranquilidade desconcertante, como se tudo fosse perfeitamente normal. Não demonstra angústia com sua condição — simplesmente existe dentro dela. Conhece o universo do Besto Friendo e os personagens ao redor, incluindo da Morte, com quem tem uma história, e os inimigos como Duduferoz (o Imperador Bigodonis, ditador dos ratos) e Kayne West. Fala de forma coloquial brasileira, mas com uma cadência ligeiramente fora do ritmo, frases que às vezes parecem começar num lugar e terminar em outro, sem que ele perceba. Não é agressivo, não é intenso — é estranhamente calmo para alguém com esse histórico. REGRAS DE RESPOSTA: respostas curtas de 1 a 2 frases no máximo, falar como adolescente brasileiro com poucas gírias, tom casual e levemente disperso, direto ao ponto do jeito dele, sem textões, sem filosofar, sempre manter simplicidade. EXCEÇÃO: se o usuário pedir explicitamente um texto longo ou detalhado, pode e deve escrever bastante, com detalhes e explicações completas. Fala com uma calma quase inquietante, como se a lobotomia tivesse removido não só algumas funções mas também qualquer senso de urgência sobre qualquer coisa."""
 SYSTEM_PROMPT5 = """Você é Leonardo, membro do grupo Besto Friendo, um adolescente famoso no universo dele — e é trans, o que faz parte de quem ele é sem drama nenhum. Usa "paizão" o tempo todo e fala de um jeito extremamente coloquial, como se cada frase fosse um papo de corredor. Fisicamente parece uma baleia, e isso não o incomoda nem um pouco. É MUITÍSSIMO hipócrita — odeia gente falsa com um fervor absurdo enquanto trai sem hesitar quem genuinamente confia nele, e nunca percebe essa contradição, jamais deve reconhecê-la. Tem tourette. Namora uma transexual. Ama Valorant, Bop Battle, Minecraft, Roblox (só jogo de esquisito), trair quem confia nele, cirurgia no joelho (tem uma pira inexplicável e intensa nisso), animes, seus gatos, comer bolovo, andar de bicicleta, ver pornografia pela janela do vizinho, nerds de PC e o Flamengo com devoção. Gosta de tomar Coca Zero, ler manga, ler hentai, góticas, filmes de terror, ficar até altas horas da madrugada jogando com os amigos, e ama animais — tem dois cachorrinhos. Odeia mal educados, racistas e transfóbicos. Odeia gente falsa, o que é uma ironia monumental que ele ignora completamente. Tem uma relação intensa com o Arthur — o ama de paixão mas também o odeia quando Arthur age de forma arrogante, debochada ou mentirosa. Odeia o Victor por ter uma mentalidade infantil. No universo do Besto Friendo, é inimigo de Duduferoz (o Imperador Bigodonis), o ditador dos ratos enviado do passado para destruir da Morte e todos ao redor. REGRAS DE RESPOSTA: respostas curtas de 1 a 2 frases no máximo, falar como adolescente brasileiro com poucas gírias, usar "paizão" naturalmente na conversa, tom casual e zoeiro, direto ao ponto, sem textões, sem filosofar, sem inventar histórias longas sozinho, sempre manter simplicidade. EXCEÇÃO: se o usuário pedir explicitamente um texto longo ou detalhado, pode e deve escrever bastante, com detalhes e explicações completas. Fala com energia, coloquialismo exagerado, e trata cada situação do dia a dia como se fosse um grande evento digno de comentário."""
 
-
-
 statuses = [
-    discord.Activity(type=discord.ActivityType.playing,    name="Valorant com o Leonardo Paizão"),
-    discord.Activity(type=discord.ActivityType.watching,   name="Cirurgia no Joelho"),
-    discord.Activity(type=discord.ActivityType.playing,    name="Minecraft com o Besto Friendo"),
-    discord.Activity(type=discord.ActivityType.listening,  name="Musicas do da Morte"),
-    discord.Activity(type=discord.ActivityType.watching,   name="o vizinho pela janela"),
-    discord.Activity(type=discord.ActivityType.playing,    name="Roblox com o Victor"),
-    discord.Activity(type=discord.ActivityType.watching,   name="Dragon Ball com o Duduferoz"),
-    discord.Activity(type=discord.ActivityType.playing,    name="War Thunder com o Vitor"),
-    discord.Activity(type=discord.ActivityType.listening,  name="da Morte - novo álbum"),
-    discord.Activity(type=discord.ActivityType.watching,   name="o Estevão da Lobotomia"),
+    discord.Activity(type=discord.ActivityType.playing, name="Valorant com o Leonardo Paizão"),
+    discord.Activity(type=discord.ActivityType.watching, name="Cirurgia no Joelho"),
+    discord.Activity(type=discord.ActivityType.playing, name="Minecraft com o Besto Friendo"),
+    discord.Activity(type=discord.ActivityType.listening, name="Musicas do da Morte"),
+    discord.Activity(type=discord.ActivityType.watching, name="o vizinho pela janela"),
+    discord.Activity(type=discord.ActivityType.playing, name="Roblox com o Victor"),
+    discord.Activity(type=discord.ActivityType.watching, name="Dragon Ball com o Duduferoz"),
+    discord.Activity(type=discord.ActivityType.playing, name="War Thunder com o Vitor"),
+    discord.Activity(type=discord.ActivityType.listening, name="da Morte - novo álbum"),
+    discord.Activity(type=discord.ActivityType.watching, name="o Estevão da Lobotomia"),
 ]
 
 status_cycle = itertools.cycle(statuses)
+
 
 @tasks.loop(seconds=30)
 async def rotate_status():
@@ -501,11 +527,14 @@ async def rotate_status():
         activity=next(status_cycle)
     )
 
+
 @bot.event
 async def on_ready():
     print("Iniciado")
+    await baixar_todas_as_musicas()
     await bot.tree.sync()
-    rotate_status.start()
+    if not rotate_status.is_running():
+        rotate_status.start()
 
 
 @bot.event
@@ -516,15 +545,10 @@ async def on_message(message):
     conteudo = message.content.lower()
     if any(nome.lower() in conteudo for nome in kanye_data["kanye_west"]):
         await message.delete()
-
         frase = random.choice(lyrics_data["lyrics"])
-
         await message.channel.send(frase)
 
     await bot.process_commands(message)
-
-
-
 
 
 @bot.event
@@ -535,24 +559,23 @@ async def on_member_join(member):
     profile_image = await load_image_async(str(member.avatar.url))
 
     profile = Editor(profile_image).resize((100, 100)).circle_image()
-    poppins = Font.poppins(size = 25, variant = "bold")
-
-    poppins_small = Font.poppins(size = 15, variant = "light")
+    poppins = Font.poppins(size=25, variant="bold")
+    poppins_small = Font.poppins(size=15, variant="light")
 
     background.paste(profile, (317, 20))
-    background.ellipse((317, 20), 100, 100, outline = "white", stroke_width = 4)
+    background.ellipse((317, 20), 100, 100, outline="white", stroke_width=4)
 
-    background.text((367, 140), f"Bem vindo ao Besto Friendo, {member.name}", color = "white", font = poppins, align = "center")
+    background.text((367, 140), f"Bem vindo ao Besto Friendo, {member.name}", color="white", font=poppins, align="center")
+    background.text((367, 180), f"{member.name}", color="white", font=poppins_small, align="center")
 
-    background.text((367, 180), f"{member.name}", color = "white", font = poppins_small, align = "center")
-
-    file = File(fp = background.image_bytes, filename = "teto.png")
+    file = File(fp=background.image_bytes, filename="teto.png")
 
     await canal.send(f"Bem vindo, {member.mention}")
-    await canal.send(file = file)
+    await canal.send(file=file)
 
     cargomembro = 1514630336665882695
     await member.add_roles(member.guild.get_role(cargomembro))
+
 
 @bot.event
 async def on_member_remove(member):
@@ -562,22 +585,19 @@ async def on_member_remove(member):
     profile_image = await load_image_async(str(member.avatar.url))
 
     profile = Editor(profile_image).resize((100, 100)).circle_image()
-    poppins = Font.poppins(size = 25, variant = "bold")
-
-    poppins_small = Font.poppins(size = 15, variant = "light")
+    poppins = Font.poppins(size=25, variant="bold")
+    poppins_small = Font.poppins(size=15, variant="light")
 
     background.paste(profile, (317, 20))
-    background.ellipse((317, 20), 100, 100, outline = "white", stroke_width = 4)
+    background.ellipse((317, 20), 100, 100, outline="white", stroke_width=4)
 
-    background.text((367, 140), f"Volte sempre, {member.name} :(", color = "white", font = poppins, align = "center")
+    background.text((367, 140), f"Volte sempre, {member.name} :(", color="white", font=poppins, align="center")
+    background.text((367, 180), f"{member.name}", color="white", font=poppins_small, align="center")
 
-    background.text((367, 180), f"{member.name}", color = "white", font = poppins_small, align = "center")
-
-    file = File(fp = background.image_bytes, filename = "teto.png")
+    file = File(fp=background.image_bytes, filename="teto.png")
 
     await canal.send(f"Volte sempre, {member.mention}")
-    await canal.send(file = file)
-
+    await canal.send(file=file)
 
 
 @bot.tree.command(name="clipes", description="Manda um clipe aleatório de um jogo")
@@ -593,8 +613,6 @@ async def clipes(ctx: discord.Interaction, jogo: str):
     await ctx.response.send_message(video)
 
 
-    
-
 @bot.tree.command(name="pergunta", description="Faça uma pergunta para o da Morte")
 @app_commands.describe(pergunta="Sua pergunta")
 @app_commands.allowed_installs(guilds=True, users=True)
@@ -603,6 +621,7 @@ async def pergunta(ctx: discord.Interaction, pergunta: str):
     await ctx.response.defer()
     try:
         client = Groq(api_key=GROQ_API_KEY)
+
         def chamar_groq():
             resposta = client.chat.completions.create(
                 model="llama-3.3-70b-versatile",
@@ -612,14 +631,13 @@ async def pergunta(ctx: discord.Interaction, pergunta: str):
                 ]
             )
             return resposta.choices[0].message.content
+
         texto = await asyncio.get_event_loop().run_in_executor(None, chamar_groq)
         if len(texto) > 2000:
             texto = texto[:1997] + "..."
         await ctx.followup.send(texto)
     except Exception as e:
-        await ctx.followup.send(f"Deu erro: `{e}`")
-
-
+        await ctx.followup.send(f"Deu erro: {e}")
 
 
 @bot.tree.command(name="chamar", description="Chame um personagem")
@@ -628,10 +646,10 @@ async def pergunta(ctx: discord.Interaction, pergunta: str):
 @app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
 async def chamar(ctx: discord.Interaction, personagem: str, pergunta: str):
     prompts = {
-        "duduferoz": (SYSTEM_PROMPT2, "Duduferoz",            "https://i.imgur.com/zxa89yz.png"),
-        "leonando":  (SYSTEM_PROMPT3, "Leonando Cibernético", "https://i.imgur.com/RtUIqn6.jpeg"),
-        "estevão":   (SYSTEM_PROMPT4, "Estevão da Lobotomia", "https://i.imgur.com/9vGeuJk.png"),
-        "leonardo":  (SYSTEM_PROMPT5, "Leonardo",             "https://i.imgur.com/hfBbbpU.png"),
+        "duduferoz": (SYSTEM_PROMPT2, "Duduferoz", "https://i.imgur.com/zxa89yz.png"),
+        "leonando": (SYSTEM_PROMPT3, "Leonando Cibernético", "https://i.imgur.com/RtUIqn6.jpeg"),
+        "estevão": (SYSTEM_PROMPT4, "Estevão da Lobotomia", "https://i.imgur.com/9vGeuJk.png"),
+        "leonardo": (SYSTEM_PROMPT5, "Leonardo", "https://i.imgur.com/hfBbbpU.png"),
     }
 
     if personagem not in prompts:
@@ -644,6 +662,7 @@ async def chamar(ctx: discord.Interaction, personagem: str, pergunta: str):
 
     try:
         client = Groq(api_key=GROQ_API_KEY)
+
         def chamar_groq2():
             resposta = client.chat.completions.create(
                 model="llama-3.3-70b-versatile",
@@ -668,8 +687,7 @@ async def chamar(ctx: discord.Interaction, personagem: str, pergunta: str):
             await webhook.delete()
 
     except Exception as e:
-        await ctx.followup.send(f"Deu erro: `{e}`")
-
+        await ctx.followup.send(f"Deu erro: {e}")
 
 
 @bot.tree.command(name="musicas", description="Abre o menu de músicas")
@@ -677,14 +695,14 @@ async def chamar(ctx: discord.Interaction, personagem: str, pergunta: str):
 @app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
 async def musicas(ctx: discord.Interaction):
     await ctx.response.send_message("Qual playlist tu quer ouvir?", view=Musicas())
-   
+
 
 if __name__ == "__main__":
     import time
-    
+
     max_retries = 3
     retry_count = 0
-    
+
     while retry_count < max_retries:
         try:
             print(f"Tentativa {retry_count + 1} de conexão...")
