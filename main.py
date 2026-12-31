@@ -51,16 +51,39 @@ def get_queue(guild_id):
 
 
 def _baixar_todas_as_musicas_sync():
-    if not os.path.exists(PASTA4):
-        os.makedirs(PASTA4)
+    os.makedirs(PASTA4, exist_ok=True)
+
+    print(f"[S3] Bucket: {bucket_name}")
+    print(f"[S3] Pasta de destino: {PASTA4}")
 
     paginator = s3_client.get_paginator("list_objects_v2")
+    quantidade = 0
+
     for pagina in paginator.paginate(Bucket=bucket_name):
         for obj in pagina.get("Contents", []):
-            nome_arquivo = obj["Key"]
+            chave = obj["Key"]
+
+            if chave.endswith("/"):
+                continue
+
+            # Remove possíveis pastas do caminho original
+            nome_arquivo = os.path.basename(chave.rstrip("/"))
             destino = os.path.join(PASTA4, nome_arquivo)
-            if not os.path.exists(destino):
-                s3_client.download_file(bucket_name, nome_arquivo, destino)
+
+            print(f"[S3] Encontrado: {chave}")
+
+            s3_client.download_file(
+                bucket_name,
+                chave,
+                destino
+            )
+
+            print(f"[S3] Baixado: {destino}")
+            print(f"[S3] Arquivo existe: {os.path.isfile(destino)}")
+
+            quantidade += 1
+
+    print(f"[S3] Total de arquivos baixados: {quantidade}")
 
 
 async def baixar_todas_as_musicas():
