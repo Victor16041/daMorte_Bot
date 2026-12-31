@@ -729,7 +729,7 @@ if __name__ == "__main__":
     while retry_count < max_retries:
         try:
             print(f"Tentativa {retry_count + 1} de conexão...")
-            bot.run(token, log_handler=handler, log_level=logging.DEBUG)
+            bot.run(token, log_handler=logging.StreamHandler(), log_level=logging.INFO)
             break
         except Exception as e:
             retry_count += 1
