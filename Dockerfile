@@ -9,4 +9,4 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY . .
 
-CMD ["sh", "-c", "touch discord.log && (tail -n +1 -F discord.log | grep --line-buffered -v DEBUG &) && python baixar.py && exec python main.py"]
+CMD ["sh", "-c", "touch discord.log && (tail -n +1 -F discord.log | grep --line-buffered -v DEBUG &) && exec python main.py"]
